@@ -7,15 +7,12 @@ import sys
 
 
 def check_existing_horizon(checkpoint, horizon):
-    """Check the training report before skipping a previously completed stage."""
     report = checkpoint.with_name(checkpoint.stem + '_result.json')
     if not report.exists():
         print(f'Cannot verify the forecast horizon of {checkpoint} without {report.name}', file=sys.stderr)
         return
-    previous = json.loads(report.read_text())['data_identity']['horizon']
-    if previous != horizon:
-        raise SystemExit(f'{checkpoint} uses a {previous}-step forecast, but the configuration requires '
-                         f'{horizon} steps. Choose a fresh --output-root to train both stages.')
+    if json.loads(report.read_text())['data_identity']['horizon'] != horizon:
+        raise SystemExit(f'Forecast horizon mismatch for {checkpoint}')
 
 
 def main():

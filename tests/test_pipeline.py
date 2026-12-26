@@ -43,16 +43,16 @@ class PipelineContracts(unittest.TestCase):
             self.assertEqual(int(test[-1]) + h + horizon, target['expected_shape'][0])
             self.assertLessEqual(int(support_starts[-1]) + h + horizon, support_end)
 
-    def test_queue_rejects_obsolete_highway_horizon_before_training(self):
+    def test_queue_rejects_mismatched_horizon_before_training(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / 'LA_BAY' / 'seed0'
             out.mkdir(parents=True)
             (out / 'adapted.pt').touch()
-            (out / 'adapted_result.json').write_text(json.dumps({'data_identity': {'horizon': 12}}))
+            (out / 'adapted_result.json').write_text(json.dumps({'data_identity': {'horizon': 3}}))
             args = ['run_experiments.py', '--directions', 'LA_BAY', '--seeds', '0',
                     '--output-root', directory, '--execute']
             with patch('sys.argv', args), patch('run_experiments.subprocess.run') as run:
-                with self.assertRaisesRegex(SystemExit, '12-step.*6 steps'):
+                with self.assertRaisesRegex(SystemExit, 'Forecast horizon mismatch'):
                     run_experiments.main()
                 run.assert_not_called()
 

@@ -87,8 +87,6 @@ GIFT uses width 128, kernel rank 16, three blocks, and batch size 16. Source tra
 
 Evaluation starts on the third target day. MAE, MAPE and RMSE share a mask that selects finite, nonzero target speeds before normalization. The evaluator restores predictions to the original speed scale and compares them directly with raw targets. MAE and RMSE use speed units. MAPE is a percentage with a `1e-5` denominator floor. Results include steps 1, 3 and 6. Zeros remain in the history inputs and forecast training loss.
 
-Earlier highway checkpoints have a 12-step head. To reproduce the six-step configuration, train both stages in a fresh directory with `--output` for `train.py` or `--output-root` for `run_experiments.py`. Standalone evaluation uses the horizon stored in the checkpoint.
-
 For a short pipeline check, pass `--max-updates 2` at both training stages with a separate `--output` directory.
 
 Code is available under the [MIT license](LICENSE). See [third-party and data notices](THIRD_PARTY_NOTICES.md). Citation metadata is in [`CITATION.cff`](CITATION.cff).
