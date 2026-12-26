@@ -1,5 +1,10 @@
-"""Original-unit float64 accumulation; finite, nonzero canonical-label masks."""
+"""Score predictions against raw target speeds with float64 accumulation."""
 import numpy as np
+
+
+def valid_target_mask(raw_target):
+    """Select finite, nonzero speeds before any target normalization."""
+    return np.isfinite(raw_target) & (raw_target != 0)
 
 
 class MetricAccumulator:
@@ -13,7 +18,7 @@ class MetricAccumulator:
         prediction, target = np.asarray(prediction), np.asarray(target)
         if prediction.shape != target.shape or target.ndim != 3:
             raise ValueError('Expected matching [batch,nodes,horizon] predictions and targets')
-        valid = np.isfinite(target) & (target != 0) if valid is None else np.asarray(valid, dtype=bool)
+        valid = valid_target_mask(target) if valid is None else np.asarray(valid, dtype=bool)
         if valid.shape != target.shape or not np.isfinite(prediction).all():
             raise ValueError('Invalid mask shape or nonfinite prediction')
         d = prediction.astype(np.float64) - target.astype(np.float64)

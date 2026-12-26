@@ -2,7 +2,7 @@
   "direction": "BAY_LA",
   "source": "pems-bay",
   "target": "metr-la",
-  "horizon": 12,
+  "horizon": 6,
   "seeds": [
     0,
     1,
@@ -15,7 +15,7 @@
     2
   ],
   "test_after_day": 2,
-  "source_updates": 227800,
+  "source_updates": 227900,
   "target_updates": 1700,
   "model": {
     "history_length": 12,

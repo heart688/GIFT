@@ -9,8 +9,9 @@ from unittest.mock import patch
 import numpy as np
 import torch
 from gift import data, engine
-from gift.metrics import metrics
+from gift.metrics import metrics, valid_target_mask
 import prepare_data
+import run_experiments
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,17 +23,38 @@ class PipelineContracts(unittest.TestCase):
             if path.name == 'datasets.json': continue
             cfg = json.loads(path.read_text())
             h, horizon = cfg['model']['history_length'], cfg['horizon']
+            self.assertEqual((h, horizon), (12, 6))
             source, target = manifest['cities'][cfg['source']], manifest['cities'][cfg['target']]
-            source_end = int(source['expected_shape'][0] * .7)
-            support_end = 2 * target['steps_per_day']
+            src, dst = cfg['source_training'], cfg['adaptation']
+            source_end = int(source['expected_shape'][0] * src['fraction'])
+            self.assertEqual(cfg['support_days'], [0, 2])
+            self.assertEqual(cfg['test_after_day'], 2)
+            support_end = cfg['test_after_day'] * target['steps_per_day']
             source_starts = data.window_starts_inside(data.Range(0, source_end), h, horizon)
             support_starts = data.window_starts_inside(data.Range(0, support_end), h, horizon)
-            self.assertEqual(100 * (len(source_starts) // 16), cfg['source_updates'])
-            self.assertEqual(50 * (len(support_starts) // 16), cfg['target_updates'])
+            self.assertEqual(src['epochs'] * (len(source_starts) // src['batch_size']), cfg['source_updates'])
+            self.assertEqual(dst['epochs'] * (len(support_starts) // dst['batch_size']), cfg['target_updates'])
+            if target['interval_minutes'] == 5:
+                self.assertEqual(len(support_starts), 559)
+                self.assertEqual(cfg['source_updates'], {'LA_BAY': 149800, 'BAY_LA': 227900}[cfg['direction']])
+                self.assertEqual(cfg['target_updates'], 1700)
             test = data.forecast_starts_after(support_end, target['expected_shape'][0], h, horizon)
             self.assertEqual(int(test[0]) + h, support_end)
             self.assertEqual(int(test[-1]) + h + horizon, target['expected_shape'][0])
             self.assertLessEqual(int(support_starts[-1]) + h + horizon, support_end)
+
+    def test_queue_rejects_obsolete_highway_horizon_before_training(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / 'LA_BAY' / 'seed0'
+            out.mkdir(parents=True)
+            (out / 'adapted.pt').touch()
+            (out / 'adapted_result.json').write_text(json.dumps({'data_identity': {'horizon': 12}}))
+            args = ['run_experiments.py', '--directions', 'LA_BAY', '--seeds', '0',
+                    '--output-root', directory, '--execute']
+            with patch('sys.argv', args), patch('run_experiments.subprocess.run') as run:
+                with self.assertRaisesRegex(SystemExit, '12-step.*6 steps'):
+                    run_experiments.main()
+                run.assert_not_called()
 
     def test_windows_mask_and_float32_roundtrip(self):
         rng = np.random.default_rng(21)
@@ -53,6 +75,8 @@ class PipelineContracts(unittest.TestCase):
         self.assertEqual(x[..., 0].stride(), (15, 3))
 
     def test_masked_metrics_and_empty_mask(self):
+        raw = np.array([0., -0., np.nan, np.inf, -np.inf, 1e-6, -2.], dtype=np.float32)
+        np.testing.assert_array_equal(valid_target_mask(raw), [False, False, False, False, False, True, True])
         truth = np.array([[[2., 4., 0.], [4., 0., 10.]]], dtype=np.float32)
         pred = np.array([[[3., 2., 100.], [2., 100., 13.]]], dtype=np.float32)
         result = metrics(pred, truth)
@@ -63,6 +87,38 @@ class PipelineContracts(unittest.TestCase):
         empty = metrics(pred, np.zeros_like(truth))
         self.assertIsNone(empty['mae'])
         self.assertEqual(empty['horizon_mae'], [None, None, None])
+
+    def test_evaluation_scores_raw_targets_before_normalization(self):
+        cfg = json.loads((ROOT / 'configs/cd_sz.json').read_text())
+        # The first two days give mean 31 and std 7. A float32 round trip
+        # turns zero into a nonzero speed with these statistics.
+        speed = np.tile(np.array([24., 38.], dtype=np.float32), (54, 1))
+        speed[32, 0] = 0
+        speed[40, 1] = 1e-6
+        speed[-1, 1] = 0
+        city = data.CityData('synthetic', speed, 16, 10, {})
+        mean, std = data.fit_speed_stats(city, data.Range(0, 32))
+        restored = (speed[32:33] - mean) / std * std + mean
+        self.assertNotEqual(restored[0, 0], 0)
+
+        state = dict(config=cfg, seed=0, model=engine.make_model(cfg, 0, 'cpu').state_dict(),
+                     dataset_stats=[mean, std], stage='adapt', formal_budget_complete=False)
+        with tempfile.TemporaryDirectory() as directory, patch('gift.data.load_city', return_value=city):
+            root = Path(directory)
+            torch.save(state, root / 'model.pt')
+            result = engine.evaluate(cfg, 0, root / 'model.pt', root, 'cpu',
+                                     save_predictions=root / 'predictions.npy')
+            predictions = np.load(root / 'predictions.npy')
+
+        # Seventeen windows exercise a partial final batch and both boundaries.
+        raw = np.stack([speed[t:t + 6].T for t in range(32, 49)])
+        valid = np.isfinite(raw) & (raw != 0)
+        self.assertEqual(result['horizon_valid_count'], [33, 34, 34, 34, 34, 33])
+        truth = raw[valid].astype(np.float64)
+        error = np.abs(predictions[valid] - truth)
+        self.assertAlmostEqual(result['mae'], error.mean())
+        self.assertAlmostEqual(result['mape'], (100 * error / np.maximum(np.abs(truth), 1e-5)).mean())
+        self.assertAlmostEqual(result['rmse'], np.sqrt(np.mean(error ** 2)))
 
     def test_converter_and_loader_accept_float32_and_float64(self):
         speed = np.random.default_rng(3).normal(40, 8, (48, 5))
@@ -107,7 +163,7 @@ class PipelineContracts(unittest.TestCase):
         cfg['source_updates'] = len(source) // cfg['source_training']['batch_size']
         cfg['target_updates'] = len(support) // cfg['adaptation']['batch_size']
         def synthetic(config, root, stage, source_stats=None):
-            return (source if stage == 'pretrain' else support), test, test, {'synthetic': True}
+            return (source if stage == 'pretrain' else support), test, {'synthetic': True}
         with tempfile.TemporaryDirectory() as directory, patch('gift.engine.datasets', side_effect=synthetic), contextlib.redirect_stdout(io.StringIO()):
             root = Path(directory)
             source_result = engine.train(cfg, 0, 'pretrain', root, root / 'run', 'cpu')

@@ -11,7 +11,7 @@ import torch
 from torch.utils.data import DataLoader
 from .model import GIFT
 from .data import datasets, file_sha256
-from .metrics import MetricAccumulator
+from .metrics import MetricAccumulator, valid_target_mask
 
 
 def write_json(path, obj):
@@ -66,7 +66,7 @@ def train(config, seed, stage, data_root, output, device='cuda', source_checkpoi
     if final_path.exists():
         raise FileExistsError(f'Checkpoint already exists: {final_path}; choose another output directory')
     seed_all(seed, threads)
-    training, _, _, identity = datasets(config, data_root, stage)
+    training, _, identity = datasets(config, data_root, stage)
     if training is None:
         raise ValueError('Training requires a nonempty support interval')
     m = make_model(config, seed, device)
@@ -150,7 +150,7 @@ def evaluate(config, seed, checkpoint, data_root, device='cuda', threads=2, save
     if state['seed'] != seed: raise ValueError('Checkpoint seed differs')
     for key in ('source', 'target', 'horizon', 'model'):
         if state['config'][key] != config[key]: raise ValueError('Checkpoint configuration differs: ' + key)
-    _, inputs, canonical, identity = datasets(config, data_root, 'adapt', source_stats=state['dataset_stats'])
+    _, inputs, identity = datasets(config, data_root, 'adapt', source_stats=state['dataset_stats'])
     m = make_model(config, seed, device)
     m.load_state_dict(state['model'], strict=True); m.eval()
     acc = MetricAccumulator(config['horizon'])
@@ -162,12 +162,13 @@ def evaluate(config, seed, checkpoint, data_root, device='cuda', threads=2, save
         np.save(path.with_name(path.stem + '_window_indices.npy'), inputs.starts)
     for start in range(0, len(inputs), 16):
         indices = np.arange(start, min(start + 16, len(inputs)))
-        x, _, valid_history = batch_payload(inputs, indices, device)
-        m.history_valid_mask = valid_history
+        histories, targets, masks = zip(*(inputs.evaluation_window(i) for i in indices))
+        truth = np.stack(targets)
+        valid = valid_target_mask(truth)
+        x = torch.stack(histories).to(device)
+        m.history_valid_mask = torch.stack(masks).to(device)
         prediction = (m(x).cpu().numpy() * inputs.std + inputs.mean).astype(np.float32)
-        truth = np.stack([canonical[int(i)][1].numpy() for i in indices])
-        truth = (truth * canonical.std + canonical.mean).astype(np.float32)
-        acc.update(prediction, truth)
+        acc.update(prediction, truth, valid)
         if predictions is not None: predictions[start:start + len(indices)] = prediction
     if predictions is not None: predictions.flush()
     value = acc.result()

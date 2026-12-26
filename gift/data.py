@@ -75,16 +75,22 @@ class TrafficWindows(Dataset):
     def __len__(self):
         return len(self.starts)
 
-    def __getitem__(self, index):
+    def evaluation_window(self, index):
+        """Normalize the history only. Keep forecast targets in original speed units."""
         start = int(self.starts[index]); middle = start + self.history
-        observed = self.city.speed[start:middle].copy()
-        future = self.city.speed[middle:middle + self.horizon].copy()
+        observed = self.city.speed[start:middle]
+        future = self.city.speed[middle:middle + self.horizon]
         valid_history = (np.isfinite(observed) & (observed != 0)).T.copy()
         # Preserve the formal three-channel tensor layout; GIFT uses speed only.
         x = np.zeros((*observed.shape, 3), dtype=np.float32)
         x[..., 0] = (observed - self.mean) / self.std
-        y = ((future - self.mean) / self.std).T.copy()
-        return torch.from_numpy(x), torch.from_numpy(y), torch.from_numpy(valid_history)
+        return torch.from_numpy(x), future.T, torch.from_numpy(valid_history)
+
+    def __getitem__(self, index):
+        """Training uses normalized targets, including zeros, for the unmasked L1 loss."""
+        x, future, valid_history = self.evaluation_window(index)
+        y = ((future - self.mean) / self.std).copy()
+        return x, torch.from_numpy(y), valid_history
 
 
 def datasets(config, data_root, stage, source_stats=None):
@@ -112,11 +118,8 @@ def datasets(config, data_root, stage, source_stats=None):
         raise ValueError('Support observations must end before the test label interval begins')
     starts = forecast_starts_after(boundary, len(target.speed), history, horizon)
     inputs = TrafficWindows(target, starts, history, horizon, target_normalization)
-    # All formal target comparisons share labels produced in first-two-day coordinates.
-    canonical_stats = fit_speed_stats(target, Range(0, 2 * target.steps_per_day))
-    canonical = TrafficWindows(target, starts, history, horizon, canonical_stats)
     identity = dict(source_interval=[0, source_bounds.end], support_interval=[a, b],
                     test_label_interval=[boundary, len(target.speed)], history=history, horizon=horizon,
                     evaluation_starts_sha256=hashlib.sha256(starts.tobytes()).hexdigest(),
-                    input_stats=list(target_normalization), canonical_stats=list(canonical_stats))
-    return training, inputs, canonical, identity
+                    input_stats=list(target_normalization), evaluation_targets='raw_speed')
+    return training, inputs, identity

@@ -75,11 +75,19 @@ The loader checks array dimensions and finite speed values. Raw zeros are retain
 
 ## Model and training
 
-The four configurations cover METR-LA ↔ PEMS-BAY and Chengdu ↔ Shenzhen. All use 12 history steps. The US configurations predict 12 five-minute steps; the Chinese configurations predict six ten-minute steps.
+All four configurations use 12 history steps and forecast the next six steps. This covers 30 minutes on METR-LA and PEMS-BAY and 60 minutes on Chengdu and Shenzhen. The forecast head maps 128 features to six speeds per sensor. The model has 333,981 parameters, of which 206,010 are trainable during adaptation.
 
 GIFT uses width 128, kernel rank 16, three blocks, and batch size 16. Source training runs for 100 epochs on the first 70% of source observations. Target adaptation runs for 50 epochs on the first two target days, with communication projections and scalar gates frozen. AdamW uses learning rates `1e-3` and `1e-4`, respectively. The objective is forecast L1 plus `0.1 ×` the observed-history prediction loss.
 
-Evaluation scores labels after the first two target days, restoring predictions and labels to the original speed scale. MAE and RMSE use speed units; MAPE is reported as a percentage with a `1e-5` denominator floor. Metrics retain finite, nonzero target labels. Results include forecast steps 1, 3, and 6.
+| Transfer | Source updates | Two-day adaptation windows | Adaptation updates |
+| --- | ---: | ---: | ---: |
+| METR-LA → PEMS-BAY | 149,800 | 559 | 1,700 |
+| PEMS-BAY → METR-LA | 227,900 | 559 | 1,700 |
+| Chengdu ↔ Shenzhen | 75,400 | 271 | 800 |
+
+Evaluation starts on the third target day. MAE, MAPE and RMSE share a mask that selects finite, nonzero target speeds before normalization. The evaluator restores predictions to the original speed scale and compares them directly with raw targets. MAE and RMSE use speed units. MAPE is a percentage with a `1e-5` denominator floor. Results include steps 1, 3 and 6. Zeros remain in the history inputs and forecast training loss.
+
+Earlier highway checkpoints have a 12-step head. To reproduce the six-step configuration, train both stages in a fresh directory with `--output` for `train.py` or `--output-root` for `run_experiments.py`. Standalone evaluation uses the horizon stored in the checkpoint.
 
 For a short pipeline check, pass `--max-updates 2` at both training stages with a separate `--output` directory.
 
