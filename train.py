@@ -1,4 +1,3 @@
-"""python train.py --stage pretrain|adapt --config configs/la_bay.json --data-root data"""
 import argparse
 import json
 from pathlib import Path
@@ -6,7 +5,7 @@ from gift.engine import train
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser()
     p.add_argument('--stage', choices=['pretrain', 'adapt'], required=True)
     p.add_argument('--config', required=True)
     p.add_argument('--data-root', default='data')
@@ -15,8 +14,8 @@ def main():
     p.add_argument('--source-checkpoint')
     p.add_argument('--device', default='cuda')
     p.add_argument('--threads', type=int, default=2)
-    p.add_argument('--epochs', type=int, help='Diagnostic override; output is marked non-formal')
-    p.add_argument('--max-updates', type=int, help='Diagnostic override; output is marked non-formal')
+    p.add_argument('--epochs', type=int)
+    p.add_argument('--max-updates', type=int)
     args = p.parse_args()
     config = json.loads(Path(args.config).read_text())
     output = args.output or str(Path('outputs') / config['direction'] / f'seed{args.seed}')

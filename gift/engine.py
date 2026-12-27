@@ -1,4 +1,3 @@
-"""Portable source training, few-shot adaptation, and final-checkpoint evaluation."""
 from __future__ import annotations
 import os
 os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
@@ -100,8 +99,6 @@ def train(config, seed, stage, data_root, output, device='cuda', source_checkpoi
     params = [p for p in m.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=spec['learning_rate'], weight_decay=spec['weight_decay'])
     generator = torch.Generator().manual_seed(seed + (0 if source else 10000))
-    # Precompute the audited index-only DataLoader draws. This uses an independent
-    # generator and includes the DataLoader iterator-base seed and sampler draws.
     plans = []
     for _ in range(epochs):
         loader = DataLoader(torch.arange(len(training)), batch_size=batch_size, shuffle=True,
@@ -116,7 +113,6 @@ def train(config, seed, stage, data_root, output, device='cuda', source_checkpoi
         m.history_valid_mask = valid_history
         optimizer.zero_grad(set_to_none=True)
         prediction = m(x)
-        # The formal forecast loss is unmasked L1 in dataset-normalized coordinates.
         loss = torch.nn.functional.l1_loss(prediction, y)
         loss = loss + config['history_auxiliary_weight'] * m.auxiliary_loss(valid_history)
         if not torch.isfinite(loss): raise RuntimeError('Nonfinite training loss')

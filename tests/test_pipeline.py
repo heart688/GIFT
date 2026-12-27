@@ -1,4 +1,3 @@
-"""Boundaries, formal budgets, masks, statistics and disposable CPU training."""
 import contextlib
 import io
 import json
@@ -90,8 +89,6 @@ class PipelineContracts(unittest.TestCase):
 
     def test_evaluation_scores_raw_targets_before_normalization(self):
         cfg = json.loads((ROOT / 'configs/cd_sz.json').read_text())
-        # The first two days give mean 31 and std 7. A float32 round trip
-        # turns zero into a nonzero speed with these statistics.
         speed = np.tile(np.array([24., 38.], dtype=np.float32), (54, 1))
         speed[32, 0] = 0
         speed[40, 1] = 1e-6
@@ -110,7 +107,6 @@ class PipelineContracts(unittest.TestCase):
                                      save_predictions=root / 'predictions.npy')
             predictions = np.load(root / 'predictions.npy')
 
-        # Seventeen windows exercise a partial final batch and both boundaries.
         raw = np.stack([speed[t:t + 6].T for t in range(32, 49)])
         valid = np.isfinite(raw) & (raw != 0)
         self.assertEqual(result['horizon_valid_count'], [33, 34, 34, 34, 34, 33])

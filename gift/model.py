@@ -1,5 +1,3 @@
-"""GIFT: temporal deviation encoding and graph-free information exchange."""
-
 from __future__ import annotations
 
 import torch
@@ -23,8 +21,6 @@ class InteractionBlock(nn.Module):
     def __init__(self, width: int, rank: int, hidden_width: int, dropout: float):
         super().__init__()
         self.norm1 = nn.LayerNorm(width)
-        # Keep the original parameter initialization stream for the published seeds.
-        # These temporary layers have no role in the GIFT computation.
         nn.Linear(width, rank)
         self.value = nn.Linear(width, width)
         nn.Linear(width, width)
@@ -42,7 +38,6 @@ class InteractionBlock(nn.Module):
 
 
 class GIFT(nn.Module):
-    """Shared node-wise encoder with state-informed kernel communication."""
 
     def __init__(self, horizon: int, seed: int = 0, width: int = 128,
                  rank: int = 16, blocks: int = 3, ffn_width: int = 256,
@@ -56,7 +51,6 @@ class GIFT(nn.Module):
             self.history_embed = nn.Sequential(
                 nn.Linear(12, width), nn.GELU(), nn.LayerNorm(width),
             )
-            # Preserve the released model's subsequent initialization values.
             nn.Sequential(nn.Linear(4, width), nn.GELU(), nn.Linear(width, width))
             self.blocks = nn.ModuleList(
                 InteractionBlock(width, rank, ffn_width, dropout) for _ in range(blocks)
@@ -142,7 +136,6 @@ class GIFT(nn.Module):
         return (predicted - clean).abs().sum() / mask.sum().clamp_min(1)
 
     def freeze_communication(self) -> dict:
-        """Adapt encoders and forecast layers while retaining source exchange."""
         frozen = set()
         for block in self.blocks:
             for layer in (block.kernel_query, block.kernel_key, block.value, block.out):

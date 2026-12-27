@@ -1,4 +1,3 @@
-"""Fast synthetic checks for the released GIFT model."""
 import json
 from pathlib import Path
 import unittest

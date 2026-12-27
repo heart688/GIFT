@@ -1,4 +1,3 @@
-"""Print reproducibility commands; --execute runs the requested finite queue."""
 import argparse
 import json
 from pathlib import Path
@@ -16,14 +15,14 @@ def check_existing_horizon(checkpoint, horizon):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     parser.add_argument('--directions', nargs='+', default=['LA_BAY', 'BAY_LA', 'CD_SZ', 'SZ_CD'],
                         choices=['LA_BAY', 'BAY_LA', 'CD_SZ', 'SZ_CD'])
     parser.add_argument('--seeds', type=int, nargs='+', default=list(range(5)), choices=range(5))
     parser.add_argument('--data-root', default='data')
     parser.add_argument('--device', default='cuda')
     parser.add_argument('--output-root', default='outputs')
-    parser.add_argument('--execute', action='store_true', help='Actually train; without this flag print commands only')
+    parser.add_argument('--execute', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     for direction in dict.fromkeys(args.directions):

@@ -5,14 +5,14 @@ from gift.engine import evaluate, write_json
 
 
 def main():
-    p = argparse.ArgumentParser(description='Evaluate a locally trained final GIFT checkpoint')
+    p = argparse.ArgumentParser()
     p.add_argument('--checkpoint', required=True)
     p.add_argument('--data-root', default='data')
     p.add_argument('--device', default='cuda')
     p.add_argument('--threads', type=int, default=2)
     p.add_argument('--output', default='evaluation.json')
-    p.add_argument('--zero-day', action='store_true', help='Use a source checkpoint and its statistics; no target fitting')
-    p.add_argument('--save-predictions', help='Optional local .npy output; large files are ignored by Git')
+    p.add_argument('--zero-day', action='store_true')
+    p.add_argument('--save-predictions')
     args = p.parse_args()
     import torch
     state = torch.load(args.checkpoint, map_location='cpu', weights_only=False)

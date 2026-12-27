@@ -1,31 +1,28 @@
 # GIFT
 
-**Graph-Free Interaction for Few-Shot Traffic Forecasting Across Cities**
+**Graph-free traffic forecasting across cities.**
 
-Anonymous code release for double-anonymous peer review. Author information is withheld during review.
+GIFT uses synchronized speed readings from one city to learn which sensors can help predict a slowdown at another location. It adapts to a new city with **two days of local observations** and recalculates sensor weights for each forecast.
 
-This repository provides the **main GIFT model**, with source training, target adaptation, and evaluation. TIDE encodes local history and recent deviations; SIDE uses traffic-state features to exchange information between sensors through a compact positive kernel. No road graph or cross-city sensor alignment is required.
+## 📚 What's inside
 
-## Repository
+- [**Model**](gift/model.py) · TIDE, SIDE and the forecasting head
+- [**Training**](gift/engine.py) · Source pretraining, target adaptation and evaluation
+- [**Experiments**](run_experiments.py) · Four transfer directions and five random seeds
+- **Tests** · [Model behavior](tests/test_models.py) and [end-to-end training](tests/test_pipeline.py)
 
-```text
-gift/
-  model.py            # TIDE, SIDE, and the GIFT forecaster
-  data.py             # windows and normalization
-  engine.py           # source training, target adaptation, evaluation
-  metrics.py          # MAE, MAPE, RMSE
-configs/              # four transfer directions and dataset layouts
-prepare_data.py       # optional data-layout converter
-train.py              # train or adapt one seed
-evaluate.py           # evaluate a checkpoint
-run_experiments.py    # run selected directions and seeds
-```
+## 🧩 How GIFT works
 
-## Quick start
+GIFT uses the last **12 readings** at each sensor to predict the **next 6**.
 
-Use Python 3.10 and PyTorch 2.1.2. The tests also run on CPU.
+- **TIDE** predicts each new reading from the previous three. It encodes the sensor's speed history together with the differences between observed and predicted speeds.
+- **SIDE** matches sensors by traffic pattern, average speed and variability. Each sensor uses these matches to weight messages from across the city.
 
-Download the review ZIP from the anonymous code page and run the commands below from the extracted repository directory.
+During adaptation, GIFT keeps the learned interaction projections and gates fixed while updating the encoders, local predictor and forecasting layers.
+
+## 🚀 Getting started
+
+Use **Python 3.10** and **PyTorch 2.1.2**. Run these commands from the repository root.
 
 ```bash
 python -m venv .venv
@@ -34,59 +31,68 @@ python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
 
-Get the datasets as described below, then run one source-to-target transfer:
+## 🗂️ Prepare the data
+
+Get METR-LA and PEMS-BAY from [DCRNN](https://github.com/liyaguang/DCRNN#data-preparation) and Chengdu and Shenzhen through [DiDi GAIA](https://github.com/didi/TrafficIndex#gaia-open-dataset). For a single transfer, prepare the two datasets in that pair.
+
+| Dataset | Sensors | Interval | File |
+| --- | ---: | ---: | --- |
+| METR-LA | 207 | 5 min | `data/metr-la/dataset.npy` |
+| PEMS-BAY | 325 | 5 min | `data/pems-bay/dataset.npy` |
+| Chengdu | 524 | 10 min | `data/chengdu/dataset.npy` |
+| Shenzhen | 627 | 10 min | `data/shenzhen/dataset.npy` |
+
+[`prepare_data.py`](prepare_data.py) converts timestamped HDF5 files or NumPy speed matrices into this format. To prepare the two highway datasets, run the following commands.
 
 ```bash
-python train.py --stage pretrain --config configs/la_bay.json --data-root data --seed 0
-python train.py --stage adapt --config configs/la_bay.json --data-root data --seed 0
-python evaluate.py --checkpoint outputs/LA_BAY/seed0/adapted.pt --data-root data --output outputs/LA_BAY/seed0/evaluation.json
+python -m pip install -r requirements-data.txt
+python prepare_data.py --input metr-la.h5 --interval-minutes 5 \
+  --output data/metr-la/dataset.npy
+python prepare_data.py --input pems-bay.h5 --interval-minutes 5 \
+  --output data/pems-bay/dataset.npy
 ```
 
-The commands save checkpoints and evaluation results under `outputs/LA_BAY/seed0/`. Add `--device cpu` to run on CPU. Existing checkpoints are never overwritten.
+Each [dataset](configs/datasets.json) has shape `[time, sensors, 2]`. The two channels store speed and time of day. GIFT uses the speed channel.
 
-To preview commands for all four directions and seeds 0–4, run `python run_experiments.py`. Add `--execute` to train, or select a smaller queue with `--directions CD_SZ --seeds 0 --execute`.
+## 🏋️ Train and evaluate
 
-## Data
-
-Download the data from their original providers:
-
-- **METR-LA and PEMS-BAY:** the [DCRNN dataset instructions](https://github.com/liyaguang/DCRNN#data-preparation), which link to the traffic speed files.
-- **Chengdu and Shenzhen:** DiDi's [GAIA Traffic Index data page](https://github.com/didi/TrafficIndex). Follow its access instructions and data-use terms.
-
-Place the processed arrays at:
-
-```text
-data/
-  metr-la/dataset.npy
-  pems-bay/dataset.npy
-  chengdu/dataset.npy
-  shenzhen/dataset.npy
-```
-
-Each file has shape `[time, sensors, 2]`, with speed in channel 0 and normalized time of day in channel 1. The loader accepts float32 or float64 arrays and converts speed to float32. GIFT uses only the speed channel. Dataset shapes and sampling intervals are defined in `configs/datasets.json`.
-
-The optional `prepare_data.py` converts a speed-only `.npy` or DCRNN `.h5` file to this layout. HDF5 conversion needs `pip install -r requirements-data.txt`.
+Run **METR-LA → PEMS-BAY** with seed 0.
 
 ```bash
-python prepare_data.py --input metr-la.h5 --output data/metr-la/dataset.npy --interval-minutes 5
+python run_experiments.py --directions LA_BAY --seeds 0 --execute
 ```
 
-The loader checks array dimensions and finite speed values. Raw zeros are retained. Obtain and prepare the data separately; datasets and pretrained checkpoints are not included.
+This trains GIFT on the first 70% of METR-LA for 100 epochs, adapts it to the first two days of PEMS-BAY for 50 epochs and evaluates forecasts from day 3 onward.
 
-## Model and training
+Run all four directions with seeds 0–4.
 
-All four configurations use 12 history steps and forecast the next six steps. This covers 30 minutes on METR-LA and PEMS-BAY and 60 minutes on Chengdu and Shenzhen. The forecast head maps 128 features to six speeds per sensor. The model has 333,981 parameters, of which 206,010 are trainable during adaptation.
+```bash
+python run_experiments.py --execute
+```
 
-GIFT uses width 128, kernel rank 16, three blocks, and batch size 16. Source training runs for 100 epochs on the first 70% of source observations. Target adaptation runs for 50 epochs on the first two target days, with communication projections and scalar gates frozen. AdamW uses learning rates `1e-3` and `1e-4`, respectively. The objective is forecast L1 plus `0.1 ×` the observed-history prediction loss.
+Use `--device cpu` for CPU training. Omit `--execute` to preview the commands.
 
-| Transfer | Source updates | Two-day adaptation windows | Adaptation updates |
-| --- | ---: | ---: | ---: |
-| METR-LA → PEMS-BAY | 149,800 | 559 | 1,700 |
-| PEMS-BAY → METR-LA | 227,900 | 559 | 1,700 |
-| Chengdu ↔ Shenzhen | 75,400 | 271 | 800 |
+| Source → Target | Configuration | Forecast times |
+| --- | --- | --- |
+| METR-LA → PEMS-BAY | [`LA_BAY`](configs/la_bay.json) | 5, 15, 30 min |
+| PEMS-BAY → METR-LA | [`BAY_LA`](configs/bay_la.json) | 5, 15, 30 min |
+| Chengdu → Shenzhen | [`CD_SZ`](configs/cd_sz.json) | 10, 30, 60 min |
+| Shenzhen → Chengdu | [`SZ_CD`](configs/sz_cd.json) | 10, 30, 60 min |
 
-Evaluation starts on the third target day. MAE, MAPE and RMSE share a mask that selects finite, nonzero target speeds before normalization. The evaluator restores predictions to the original speed scale and compares them directly with raw targets. MAE and RMSE use speed units. MAPE is a percentage with a `1e-5` denominator floor. Results include steps 1, 3 and 6. Zeros remain in the history inputs and forecast training loss.
+## 📊 Read the results
 
-For a short pipeline check, pass `--max-updates 2` at both training stages with a separate `--output` directory.
+The example saves both checkpoints (`source.pt` and `adapted.pt`) and the evaluation results (`adapted_result.json`) in `outputs/LA_BAY/seed0/`.
 
-Code is available under the [MIT license](LICENSE). See [third-party and data notices](THIRD_PARTY_NOTICES.md). Citation metadata is in [`CITATION.cff`](CITATION.cff).
+In the JSON file, the `metrics` section lists MAE, MAPE (%) and RMSE in the order given by `reported_minutes`. For example, `metrics.reported_mae[2]` gives the 30-minute MAE for METR-LA → PEMS-BAY.
+
+To export predictions from a saved model, run the evaluation script.
+
+```bash
+python evaluate.py --checkpoint outputs/LA_BAY/seed0/adapted.pt \
+  --output outputs/LA_BAY/seed0/evaluation.json \
+  --save-predictions outputs/LA_BAY/seed0/predictions.npy
+```
+
+## 📄 License
+
+[MIT License](LICENSE) · [Data and third-party notices](THIRD_PARTY_NOTICES.md) · [Citation](CITATION.cff)

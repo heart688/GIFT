@@ -1,4 +1,3 @@
-"""Traffic windows and normalization used by the formal cross-city runs."""
 from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
@@ -76,18 +75,15 @@ class TrafficWindows(Dataset):
         return len(self.starts)
 
     def evaluation_window(self, index):
-        """Normalize the history only. Keep forecast targets in original speed units."""
         start = int(self.starts[index]); middle = start + self.history
         observed = self.city.speed[start:middle]
         future = self.city.speed[middle:middle + self.horizon]
         valid_history = (np.isfinite(observed) & (observed != 0)).T.copy()
-        # Preserve the formal three-channel tensor layout; GIFT uses speed only.
         x = np.zeros((*observed.shape, 3), dtype=np.float32)
         x[..., 0] = (observed - self.mean) / self.std
         return torch.from_numpy(x), future.T, torch.from_numpy(valid_history)
 
     def __getitem__(self, index):
-        """Training uses normalized targets, including zeros, for the unmasked L1 loss."""
         x, future, valid_history = self.evaluation_window(index)
         y = ((future - self.mean) / self.std).copy()
         return x, torch.from_numpy(y), valid_history

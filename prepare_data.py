@@ -1,11 +1,10 @@
-"""Convert a speed NPY or DCRNN HDF5 matrix to the benchmark's [T,N,2] layout."""
 import argparse
 from pathlib import Path
 import numpy as np
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser()
     p.add_argument('--input', required=True)
     p.add_argument('--output', required=True)
     p.add_argument('--interval-minutes', type=int, choices=[5, 10], required=True)

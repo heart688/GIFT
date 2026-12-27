@@ -1,9 +1,7 @@
-"""Score predictions against raw target speeds with float64 accumulation."""
 import numpy as np
 
 
 def valid_target_mask(raw_target):
-    """Select finite, nonzero speeds before any target normalization."""
     return np.isfinite(raw_target) & (raw_target != 0)
 
 
