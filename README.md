@@ -1,37 +1,27 @@
-# GIFT
+<h1 align="center">GIFT</h1>
 
-**Graph-free traffic forecasting across cities.**
+<h3 align="center">Bringing Accurate and Efficient Traffic Forecasting to Data-Scarce Cities<br>via Transferable Graph-Free Interaction</h3>
 
-GIFT uses synchronized speed readings from one city to learn which sensors can help predict a slowdown at another location. It adapts to a new city with **two days of local observations** and recalculates sensor weights for each forecast.
+<p align="center">GIFT learns how traffic sensors interact in one city and adapts to another with <strong>two days of observations</strong>.</p>
 
-## 📚 What's inside
+## Updates/News
 
-- [**Model**](gift/model.py) · TIDE, SIDE and the forecasting head
-- [**Training**](gift/engine.py) · Pretraining, adaptation and evaluation
-- [**Experiments**](run_experiments.py) · Four transfers × five seeds
-- **Tests** · [Model behavior](tests/test_models.py) and [end-to-end training](tests/test_pipeline.py)
+🚩 **News (Oct. 2026):** GIFT has been released as an open-source framework for cross-city few-shot traffic forecasting.
 
-## 🧩 How GIFT works
+## 📖 Introduction
 
-GIFT uses the last **12 readings** at each sensor to predict the **next 6**.
+A slowdown on one road can help predict congestion on another. When a forecasting model moves from Los Angeles to the Bay Area, both the roads and the sensors change. What can the model carry over?
 
-- **TIDE** predicts each new reading from the previous three. It encodes the sensor's speed history together with the differences between observed and predicted speeds.
-- **SIDE** matches sensors by traffic pattern, average speed and variability. Each sensor uses these matches to weight messages from across the city.
+**GIFT transfers a graph-free matching rule.** It learns from synchronized speed readings in Los Angeles, then uses the latest readings in the Bay Area to decide which sensors can help at each location. Those weights change with every forecast.
 
-During adaptation, GIFT keeps the learned interaction projections and gates fixed while updating the encoders, local predictor and forecasting layers.
+- **TIDE builds each sensor’s message.** It pairs recent traffic history with deviations from locally predicted speeds.
+- **SIDE weights the messages for each receiving sensor.** It considers recent traffic patterns, average speed and variability when matching sensors across the city.
 
-## 🚀 Getting started
+With two days of target observations, GIFT achieves the lowest mean error in **22 of 24 settings** across four traffic datasets.
 
-Use **Python 3.10** and **PyTorch 2.1.2**. Run these commands from the repository root.
+![GIFT architecture showing how TIDE encodes local traffic, SIDE aggregates sensor messages and the forecast head predicts future speeds](figures/framework.png)
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
-```
-
-## 🗂️ Prepare the data
+## 📊 Datasets
 
 Choose a pair of cities and save each dataset as `dataset.npy` in its folder.
 
@@ -45,7 +35,24 @@ Choose a pair of cities and save each dataset as `dataset.npy` in its folder.
 | Chengdu | 524 | `data/chengdu/` |
 | Shenzhen | 627 | `data/shenzhen/` |
 
-[`prepare_data.py`](prepare_data.py) converts timestamped HDF5 files or NumPy speed matrices into this format. To prepare the two highway datasets, run the following commands.
+Each [dataset](configs/datasets.json) has shape `[time, sensors, 2]`. The first channel records traffic speed and the second records time of day. GIFT uses the speed channel.
+
+## 🚀 Getting Started
+
+### Installation
+
+Use **Python 3.10** and run these commands from the repository root.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+```
+
+### Prepare METR-LA and PEMS-BAY
+
+Place `metr-la.h5` and `pems-bay.h5` in the repository root. [`prepare_data.py`](prepare_data.py) converts the speed readings into the arrays used by GIFT.
 
 ```bash
 python -m pip install -r requirements-data.txt
@@ -57,11 +64,7 @@ python prepare_data.py --input pems-bay.h5 \
   --output data/pems-bay/dataset.npy
 ```
 
-Each [dataset](configs/datasets.json) has shape `[time, sensors, 2]`. The two channels store speed and time of day. GIFT uses the speed channel.
-
-## 🏋️ Train and evaluate
-
-Run **METR-LA → PEMS-BAY** with seed 0.
+### Train in Los Angeles and adapt to the Bay Area
 
 ```bash
 python run_experiments.py --directions LA_BAY \
@@ -70,13 +73,11 @@ python run_experiments.py --directions LA_BAY \
 
 This trains GIFT on the first 70% of METR-LA for 100 epochs, adapts it to the first two days of PEMS-BAY for 50 epochs and evaluates forecasts from day 3 onward.
 
-Run all four directions with seeds 0–4.
+The run saves `source.pt`, `adapted.pt` and `adapted_result.json` in `outputs/LA_BAY/seed0/`. To find the 30-minute MAE, open `adapted_result.json` and read `metrics.reported_mae[2]`.
 
-```bash
-python run_experiments.py --execute
-```
+### Run all four transfers
 
-Use `--device cpu` for CPU training. Omit `--execute` to preview the commands.
+GIFT uses 12 readings to forecast the next 6. The table lists the forecast times reported at steps 1, 3 and 6 for each transfer.
 
 | Transfer | Config | Horizons |
 | --- | --- | --- |
@@ -85,13 +86,15 @@ Use `--device cpu` for CPU training. Omit `--execute` to preview the commands.
 | Chengdu → Shenzhen | [`CD_SZ`](configs/cd_sz.json) | 10, 30, 60 min |
 | Shenzhen → Chengdu | [`SZ_CD`](configs/sz_cd.json) | 10, 30, 60 min |
 
-## 📊 Read the results
+Run all four configurations with seeds 0–4.
 
-The example saves both checkpoints (`source.pt` and `adapted.pt`) and the evaluation results (`adapted_result.json`) in `outputs/LA_BAY/seed0/`.
+```bash
+python run_experiments.py --execute
+```
 
-In the JSON file, the `metrics` section lists MAE, MAPE (%) and RMSE in the order given by `reported_minutes`. For example, `metrics.reported_mae[2]` gives the 30-minute MAE for METR-LA → PEMS-BAY.
+Use `--device cpu` for CPU training. Omit `--execute` to preview the commands.
 
-To export predictions from a saved model, run the evaluation script.
+### Export predictions
 
 ```bash
 run=outputs/LA_BAY/seed0
@@ -100,6 +103,22 @@ python evaluate.py --checkpoint "$run/adapted.pt" \
   --save-predictions "$run/predictions.npy"
 ```
 
-## 📄 License
+## 🔗 Resources
 
-[MIT License](LICENSE) · [Data and third-party notices](THIRD_PARTY_NOTICES.md) · [Citation](CITATION.cff)
+[Model](gift/model.py) · [Training](gift/engine.py) · [Evaluation](evaluate.py) · [MIT License](LICENSE) · [Data notices](THIRD_PARTY_NOTICES.md)
+
+## 🙏 Acknowledgements
+
+We thank the researchers and maintainers who shared their code and data with the traffic forecasting community. Their work made the following comparisons possible.
+
+**Target-only forecasting**
+
+Historical average (HA) · [DCRNN](https://github.com/liyaguang/DCRNN) · [Graph WaveNet (GWNet)](https://github.com/nnzhan/Graph-WaveNet) · [DLinear](https://github.com/cure-lab/LTSF-Linear) · [PatchTST](https://github.com/yuqinie98/PatchTST)
+
+**Cross-city transfer**
+
+[STGP](https://github.com/hjf1997/STGP) · [MTPB](https://github.com/zhyliu00/MTPB) · [iTransformer](https://github.com/thuml/iTransformer) · [ST-GFSL](https://github.com/RobinLu1209/ST-GFSL) · [STEP](https://github.com/GestaltCogTeam/STEP) · [TransGTR](https://github.com/KL4805/TransGTR) · [FlashST](https://github.com/HKUDS/FlashST) · [TPB](https://github.com/zhyliu00/TPB) · [FEPCross](https://github.com/zhyliu00/FEPCross) · [GPD](https://github.com/tsinghua-fib-lab/GPD)
+
+We also thank the authors of [USTC](https://ijcai.org/proceedings/2025/407), [TSJT](https://doi.org/10.1609/aaai.v39i1.32102) and [DGCTF](https://www.mdpi.com/2079-9292/15/6/1176), whose methods we reimplemented from their papers.
+
+Special thanks to the teams behind [STGCN](https://github.com/VeritasYin/STGCN_IJCAI-18) and [Graph WaveNet](https://github.com/nnzhan/Graph-WaveNet) for the two backbones used in our TSJT experiments.
